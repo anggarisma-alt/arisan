@@ -92,9 +92,9 @@ function openA(id) { S.tab = 'ringkas'; S.jid = null; nav('#/arisan/' + id); }
 function setTab(k) { S.tab = k; nav('#/arisan/' + S.aid + '/' + k); }
 function route() {   // router hash: tombol Back Android berfungsi
   const h = (location.hash || '#/home').replace(/^#\/?/, '').split('/'), p = h[0] || 'home';
-  if (['home', 'arisan', 'tagihan', 'jadwal', 'menu', 'users', 'info'].indexOf(p) < 0) { S.page = 'home'; S.aid = null; }
+  if (['home', 'arisan', 'tagihan', 'jadwal', 'menu', 'users', 'info', 'kocok'].indexOf(p) < 0) { S.page = 'home'; S.aid = null; }
   else { S.page = p; S.aid = p === 'arisan' && h[1] ? decodeURIComponent(h[1]) : null; if (S.aid && h[2] && T[h[2]]) S.tab = h[2]; }
-  if (S.d && (S.page === 'users' || S.page === 'info') && !isAdmin()) S.page = 'home';
+  if (S.d && (S.page === 'users' || S.page === 'info' || S.page === 'kocok') && !isAdmin()) S.page = 'home';
   render(); window.scrollTo(0, 0);
 }
 
@@ -108,15 +108,16 @@ function ask(title, text, fn, okText = 'Ya, lanjut') {
   $('#askok').onclick = () => { closeSheet(); fn(); };
 }
 function openForm(title, fs, fn, okText = 'Simpan') {
-  openSheet(`<form id="fm" novalidate><h3>${esc(title)}</h3>${fs.map(f => `<label class="fl" for="f_${f.k}">${esc(f.l)}${f.req ? ' *' : ''}</label>` + (
-    f.t === 'select' ? `<select class="in" id="f_${f.k}">${f.o.map(o => `<option value="${esc(o[0])}" ${String(o[0]) === String(f.v ?? '') ? 'selected' : ''}>${esc(o[1])}</option>`).join('')}</select>`
+  openSheet(`<form id="fm" novalidate><h3>${esc(title)}</h3>${fs.map(f => (f.t === 'switch' ? '' : `<label class="fl" for="f_${f.k}">${esc(f.l)}${f.req ? ' *' : ''}</label>`) + (
+    f.t === 'switch' ? `<div class="swr"><div class="gr"><b>${esc(f.l)}</b>${f.hint ? `<small class="mt">${esc(f.hint)}</small>` : ''}</div><label class="swt"><input type="checkbox" role="switch" id="f_${f.k}" aria-label="${esc(f.l)}" ${f.v ? 'checked' : ''}><i></i></label></div>`
+    : f.t === 'select' ? `<select class="in" id="f_${f.k}">${f.o.map(o => `<option value="${esc(o[0])}" ${String(o[0]) === String(f.v ?? '') ? 'selected' : ''}>${esc(o[1])}</option>`).join('')}</select>`
     : f.t === 'textarea' ? `<textarea class="in" id="f_${f.k}" rows="3">${esc(f.v)}</textarea>`
     : `<input class="in" id="f_${f.k}" type="${f.t || 'text'}" value="${esc(f.v)}" ${f.m ? `inputmode="${f.m}"` : ''} autocomplete="off">`) + `<div class="er" id="e_${f.k}"></div>`).join('')}
     <div class="btns"><button type="button" class="btn ghost" onclick="closeSheet()">Batal</button><button class="btn" type="submit">${okText}</button></div></form>`);
   $('#fm').onsubmit = e => {
     e.preventDefault(); const v = {}; let bad = false;
     fs.forEach(f => {
-      const x = $('#f_' + f.k).value.trim(); v[f.k] = x; const er = $('#e_' + f.k); er.textContent = '';
+      const el = $('#f_' + f.k), x = f.t === 'switch' ? (el.checked ? 'on' : 'off') : el.value.trim(); v[f.k] = x; const er = $('#e_' + f.k); er.textContent = '';
       if (f.req && !x) { er.textContent = f.l + ' wajib diisi.'; bad = true; }
       else if (f.t === 'number' && x && !(Number(x) >= (f.min ?? 0))) { er.textContent = 'Nilai tidak valid.'; bad = true; }
     });
@@ -164,15 +165,23 @@ const infoCard = i => `<div class="card"><b>${esc(i.judul)}</b><div class="mt">$
 V.home = () => {
   const d = S.d, adm = isAdmin(), me = S.user.id, mine = d.iuran.filter(i => i.id_user === me), due = mine.filter(i => unpaid(stat(i)));
   const sumDue = due.reduce((s, i) => s + i.nominal, 0), got = d.iuran.filter(i => i.status === 'Lunas').reduce((s, i) => s + i.nominal, 0);
-  const aktif = d.arisan.filter(a => a.status === 'aktif');
-  const kp = adm ? [['Arisan aktif', aktif.length], ['Anggota', d.users.filter(u => u.role !== 'admin' && u.status === 'aktif').length], ['Terkumpul', rp(got)], ['Terlambat', d.iuran.filter(i => stat(i) === 'Terlambat').length]]
-    : [['Arisan diikuti', aktif.length], ['Tagihan belum bayar', due.length], ['Total tagihan', rp(sumDue)], ['Sudah dapat', d.penerima.filter(p => p.id_user === me).length]];
-  return `<div class="hero"><small>Halo,</small><div class="big">${esc(S.user.nama)}</div><small>${adm ? 'Total iuran terkumpul' : 'Tagihan yang perlu dibayar'}</small><div class="big">${rp(adm ? got : sumDue)}</div></div>
-<div class="grid">${kp.map(([l, v]) => `<div class="kpi"><small>${l}</small><b>${v}</b></div>`).join('')}</div>
+  const iss = d.iuran.length, pct = iss ? Math.round(d.iuran.filter(i => i.status === 'Lunas').length / iss * 100) : 0, aktif = d.arisan.filter(a => a.status === 'aktif');
+  const kp = adm ? [['users', 'Arisan aktif', aktif.length], ['users', 'Anggota', d.users.filter(u => u.role !== 'admin' && u.status === 'aktif').length], ['receipt', 'Terkumpul', rp(got)], ['bell', 'Terlambat', d.iuran.filter(i => stat(i) === 'Terlambat').length]]
+    : [['users', 'Arisan diikuti', aktif.length], ['receipt', 'Belum dibayar', due.length], ['bell', 'Total tagihan', rp(sumDue)], ['trophy', 'Sudah dapat', d.penerima.filter(p => p.id_user === me).length]];
+  const qa = [['users', 'Arisan', "go('arisan')"], ['receipt', 'Tagihan', "go('tagihan')"], ['calendar', 'Jadwal', "go('jadwal')"], adm ? ['trophy', 'Kocok', "go('kocok')"] : ['menu', 'Akun', "go('menu')"]];
+  const nx = aktif.map(a => ({ a, j: nextJ(a.id) })).filter(x => x.j).sort((x, y) => x.j.tanggal < y.j.tanggal ? -1 : 1)[0];
+  let nxt = '';
+  if (nx) {
+    const dd = Math.round((new Date(nx.j.tanggal) - new Date(today())) / 864e5), dt = new Date(nx.j.tanggal + 'T00:00:00Z'), pn = penerimaOf(nx.j.id);
+    nxt = `<div class="card nxt"><div class="dt"><b>${dt.getUTCDate()}</b><small>${dt.toLocaleDateString('id-ID', { month: 'short', timeZone: 'UTC' })}</small></div><div class="gr"><small class="mt">Pertemuan berikutnya</small><b>${esc(nx.a.nama)}</b><div class="mt">Putaran ${nx.j.putaran_ke} · ${dd < 0 ? 'terlewat ' + (-dd) + ' hari' : dd === 0 ? 'hari ini' : dd + ' hari lagi'}${pn ? ' · ' + nm(pn.id_user) : ''}</div></div>${dd < 0 ? '<span class="bd err">Terlewat</span>' : badge('Terjadwal')}</div>`;
+  }
+  return `<div class="hero"><div class="hr"><div><small>Halo,</small><div class="big">${esc(S.user.nama)}</div></div>${ring(pct)}</div><small>${adm ? 'Total iuran terkumpul' : 'Tagihan yang perlu dibayar'}</small><div class="big">${rp(adm ? got : sumDue)}</div></div>
+<div class="qa">${qa.map(([i, l, f], x) => `<button onclick="${f}"><i class="t${x}">${ic(i)}</i>${l}</button>`).join('')}</div>${nxt}
+<div class="grid">${kp.map(([i, l, v], x) => `<div class="kpi"><i class="ki t${x}">${ic(i)}</i><small>${l}</small><b>${v}</b></div>`).join('')}</div>
 <div class="sec"><h3>Insight</h3></div><div class="ins"><h3>${ic('spark')}Analisis otomatis</h3><ul>${insights().map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>
 <div class="sec"><h3>Kelunasan per putaran</h3></div><div class="card"><div class="chw"><canvas id="ch" role="img" aria-label="Grafik persentase kelunasan per putaran"></canvas></div></div>
 ${due.length ? `<div class="sec"><h3>Tagihan saya</h3><button class="btn sm ghost" onclick="go('tagihan')">Semua</button></div><div class="list">${due.slice(0, 3).map(r => rowIuran(r, d.A[r.id_arisan], canPay(r.id_arisan), 'mine')).join('')}</div>` : ''}
-${d.info.length ? `<div class="sec"><h3>Pengumuman</h3></div>${d.info.slice(0, 3).map(infoCard).join('')}` : ''}`;
+${d.info.length ? `<div class="sec"><h3>Pengumuman</h3></div><div class="bn">${d.info.slice(0, 5).map(i => `<div><b>${esc(i.judul)}</b><p>${esc(i.isi)}</p><small>${fdate(i.tanggal)}</small></div>`).join('')}</div>` : ''}`;
 };
 let CH = null;
 function loadChart(cb) { if (window.Chart) return cb(); const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js'; s.onload = cb; document.head.appendChild(s); }
@@ -189,8 +198,8 @@ function drawChart() {
 
 /* ---------- Arisan: daftar & detail ---------- */
 const card = a => {
-  const n = mem(a.id).length, done = jad(a.id).filter(x => x.status === 'Selesai').length, nx = nextJ(a.id);
-  return `<button class="ar" onclick="openA('${a.id}')"><div class="thumb" style="--h:${hue(a.nama)}">${esc(a.nama.slice(0, 2).toUpperCase())}</div><div class="ab"><b>${esc(a.nama)}</b><div class="pr">${rp(a.nominal)}<small>/${a.periode === 'mingguan' ? 'minggu' : 'bulan'}</small></div><div class="prog"><i style="width:${a.jml_putaran ? done / a.jml_putaran * 100 : 0}%"></i></div><div class="mt">${n} anggota · ${done}/${a.jml_putaran} putaran</div><div class="mt">${nx ? 'Berikutnya: ' + fdate(nx.tanggal) : 'Selesai'}</div></div></button>`;
+  const ms = mem(a.id), n = ms.length, done = jad(a.id).filter(x => x.status === 'Selesai').length, nx = nextJ(a.id), kc = kocokOn() && a.mode_undian !== 'urut';
+  return `<button class="ar" onclick="openA('${a.id}')"><div class="thumb" style="--h:${hue(a.nama)}">${esc(a.nama.slice(0, 2).toUpperCase())}</div><div class="ab"><div class="ttl"><b>${esc(a.nama)}</b><span class="bd ${a.status === 'aktif' ? 'ok' : 'mute'}">${a.status === 'aktif' ? 'Aktif' : 'Arsip'}</span></div><div class="pr">${rp(a.nominal)}<small>/${a.periode === 'mingguan' ? 'minggu' : 'bulan'}</small></div><div class="prog"><i style="width:${a.jml_putaran ? done / a.jml_putaran * 100 : 0}%"></i></div><div class="mt">${done}/${a.jml_putaran} putaran · ${nx ? fdate(nx.tanggal) : 'Selesai'}</div><div class="ft"><div class="stack">${ms.slice(0, 4).map(m => `<span>${esc(((S.d.U[m.id_user] || {}).nama || '?').slice(0, 1))}</span>`).join('')}${n > 4 ? `<span>+${n - 4}</span>` : ''}</div><span class="bd info">${kc ? 'Kocok' : 'Urutan'}</span></div></div></button>`;
 };
 V.arisan = () => {
   if (S.aid) return V.detail();
@@ -207,7 +216,7 @@ V.detail = () => {
 T.ringkas = a => {
   const n = mem(a.id).length, nx = nextJ(a.id);
   return `<div class="grid"><div class="kpi"><small>Iuran</small><b>${rp(a.nominal)}</b></div><div class="kpi"><small>Periode</small><b>${a.periode === 'mingguan' ? 'Mingguan' : 'Bulanan'}</b></div><div class="kpi"><small>Dana per putaran</small><b>${rp(a.nominal * n)}</b></div><div class="kpi"><small>Berikutnya</small><b style="font-size:16px">${nx ? fdate(nx.tanggal) : 'Selesai'}</b></div></div>
-<div class="card" style="margin-top:12px"><div>${esc(a.deskripsi || 'Tidak ada deskripsi.')}</div><div class="mt">Penentuan penerima: ${a.mode_undian === 'urut' ? 'urutan' : 'undian acak'}</div></div>
+<div class="card" style="margin-top:12px"><div>${esc(a.deskripsi || 'Tidak ada deskripsi.')}</div><div class="mt">Penentuan penerima: ${kocokOn() && a.mode_undian !== 'urut' ? 'kocok acak' : 'urutan anggota'}</div></div>
 <div class="btns">${isAdmin() ? `<button class="btn" onclick="formArisan('${a.id}')">${ic('edit')}Ubah arisan</button>` : ''}${canPay(a.id) ? `<button class="btn ghost" onclick="remind('${a.id}')">${ic('bell')}Kirim pengingat email</button>` : ''}</div>
 ${S.d.info.filter(i => i.id_arisan === a.id).map(infoCard).join('')}`;
 };
@@ -248,7 +257,7 @@ T.jadwal = a => {
 T.penerima = a => {
   const P = S.d.penerima.filter(p => p.id_arisan === a.id).sort((x, y) => jOf(x.id_jadwal).putaran_ke - jOf(y.id_jadwal).putaran_ke);
   const got = new Set(P.map(p => p.id_user)), bel = mem(a.id).filter(m => !got.has(m.id_user)), nx = nextJ(a.id), pay = canPay(a.id);
-  const top = isAdmin() && nx && bel.length && !penerimaOf(nx.id) ? `<div class="btns"><button class="btn" onclick="doDraw('${nx.id}')">${ic('trophy')}${a.mode_undian === 'urut' ? 'Tentukan penerima' : 'Undi penerima'} putaran ${nx.putaran_ke}</button><button class="btn ghost" onclick="pickWinner('${nx.id}','${a.id}')">Pilih manual</button></div>` : '';
+  const top = isAdmin() && nx && bel.length && !penerimaOf(nx.id) ? `<div class="btns"><button class="btn" onclick="doDraw('${nx.id}','${a.id}')">${ic('trophy')}${kocokOn() && a.mode_undian !== 'urut' ? 'Kocok arisan' : 'Tentukan penerima (urutan)'} putaran ${nx.putaran_ke}</button><button class="btn ghost" onclick="pickWinner('${nx.id}','${a.id}')">Pilih manual</button></div>` : '';
   return top + `<div class="sec"><h3>Sudah dapat (${P.length})</h3></div><div class="list">${P.map(p => { const j = jOf(p.id_jadwal); return `<div class="row"><div class="av">${j.putaran_ke}</div><div class="gr"><b>${nm(p.id_user)}</b><small>${fdate(j.tanggal)} · ${rp(p.nominal_diterima)}</small></div>${p.tgl_serah ? '<span class="bd ok">Diserahkan</span>' : (pay ? `<button class="btn sm" onclick="act('serah',{id:'${p.id}'},'Ditandai diserahkan')">Tandai diserahkan</button>` : '<span class="bd warn">Belum diserahkan</span>')}</div>`; }).join('') || empty('Belum ada penerima.')}</div>
 <div class="sec"><h3>Belum dapat (${bel.length})</h3></div><div class="list">${bel.map(m => `<div class="row"><div class="av">${m.no_urut}</div><div class="gr"><b>${nm(m.id_user)}</b></div></div>`).join('') || empty('Semua anggota sudah mendapat giliran.')}</div>`;
 };
@@ -293,11 +302,19 @@ V.jadwal = () => {
     ? `<div class="row"><div class="av">${x.j.putaran_ke}</div><div class="gr"><b>${esc(x.a.nama)}</b><small>${fdate(x.t)}</small></div>${x.t < T0 ? '<span class="bd err">Terlewat</span>' : badge('Terjadwal')}</div>`
     : `<div class="row lib"><div class="gr"><b>${esc(x.a.nama)}</b><small>${fdate(x.t)} · Libur: ${esc(x.l.alasan)}</small></div>${badge('Libur')}</div>`).join('') || empty('Belum ada jadwal.')}</div>`;
 };
-const mi = (i, t, fn) => `<button class="row" style="width:100%;border:0;background:none;text-align:left;cursor:pointer;min-height:52px" onclick="${fn}">${ic(i)}<span class="gr">${t}</span></button>`;
+const mi = (i, t, fn) => `<button class="row" style="width:100%;border:0;background:none;text-align:left;cursor:pointer;min-height:52px" onclick="${fn}"><i class="mic">${ic(i)}</i><span class="gr">${t}</span></button>`;
 V.menu = () => {
   const adm = isAdmin();
   return `<div class="card" style="display:flex;gap:12px;align-items:center"><div class="av">${esc(S.user.nama.slice(0, 1))}</div><div><b>${esc(S.user.nama)}</b><div class="mt">${adm ? 'Admin' : 'Anggota'} · @${esc(S.user.username)}</div></div></div>
-<div class="list">${mi('key', 'Ganti PIN', 'formPin()')}${mi('moon', 'Mode gelap / terang', 'toggleTheme()')}${adm ? mi('users', 'Kelola anggota (Master Data)', "go('users')") + mi('bell', 'Pengumuman', "go('info')") + mi('edit', 'Pengaturan aplikasi', 'formConfig()') + mi('plus', 'Buat arisan baru', 'formArisan()') : ''}${mi('logout', 'Keluar', 'logout()')}</div>`;
+<div class="list">${mi('key', 'Ganti PIN', 'formPin()')}${mi('moon', 'Mode gelap / terang', 'toggleTheme()')}${adm ? mi('trophy', 'Pengaturan kocok arisan', "go('kocok')") + mi('users', 'Kelola anggota (Master Data)', "go('users')") + mi('bell', 'Pengumuman', "go('info')") + mi('edit', 'Pengaturan aplikasi', 'formConfig()') + mi('plus', 'Buat arisan baru', 'formArisan()') : ''}${mi('logout', 'Keluar', 'logout()')}</div>`;
+};
+V.kocok = () => {
+  const on = kocokOn();
+  return `<div class="topb"><button class="ib" aria-label="Kembali" onclick="go('menu')">${ic('back')}</button><h2>Kocok Arisan</h2></div>
+<div class="card kc-top"><div class="swr"><div class="gr"><b>Aktifkan fitur kocok</b><small class="mt">ON: penerima ditentukan lewat kocokan acak. OFF: semua arisan memakai giliran sesuai nomor urut.</small></div><label class="swt"><input type="checkbox" role="switch" aria-label="Aktifkan kocok arisan" ${on ? 'checked' : ''} onchange="setKocok(this.checked)"><i></i></label></div></div>
+<div class="sec"><h3>Pengaturan per arisan</h3></div>
+<div class="list">${S.d.arisan.filter(a => a.status === 'aktif').map(a => `<div class="row"><div class="gr"><b>${esc(a.nama)}</b><small>${!on ? 'Giliran urutan (kocok dimatikan)' : a.mode_undian === 'urut' ? 'Giliran urutan' : 'Kocok acak'}</small></div><label class="swt"><input type="checkbox" role="switch" aria-label="Kocok untuk ${esc(a.nama)}" ${a.mode_undian !== 'urut' ? 'checked' : ''} ${on ? '' : 'disabled'} onchange="setKocokA('${a.id}',this.checked)"><i></i></label></div>`).join('') || empty('Belum ada arisan aktif.')}</div>
+<p class="mt" style="margin:12px 4px">Pengaturan ini hanya memengaruhi penentuan penerima berikutnya. Penerima yang sudah tercatat tidak berubah, dan admin tetap bisa memilih penerima secara manual.</p>`;
 };
 V.users = () => `<div class="topb"><button class="ib" aria-label="Kembali" onclick="go('menu')">${ic('back')}</button><h2>Anggota</h2><button class="btn sm" onclick="formUser()">${ic('plus')}Tambah</button></div>
 <div class="list">${S.d.users.map(u => `<div class="row"><div class="av">${esc(u.nama.slice(0, 1))}</div><div class="gr"><b>${esc(u.nama)}</b><small>@${esc(u.username)} · ${u.role}${u.status !== 'aktif' ? ' · nonaktif' : ''}</small></div><button class="ib" aria-label="Ubah ${esc(u.nama)}" onclick="formUser('${u.id}')">${ic('edit')}</button><button class="ib" aria-label="Reset PIN ${esc(u.nama)}" onclick="resetPin('${u.id}')">${ic('key')}</button></div>`).join('')}</div>`;
@@ -313,10 +330,10 @@ function formArisan(id) {
     { k: 'periode', l: 'Periode', t: 'select', v: a.periode || 'mingguan', o: [['mingguan', 'Mingguan'], ['bulanan', 'Bulanan']] },
     { k: 'tgl_mulai', l: 'Tanggal mulai', t: 'date', v: a.tgl_mulai || today(), req: 1 },
     { k: 'jml_putaran', l: 'Jumlah putaran', v: a.jml_putaran, t: 'number', m: 'numeric', req: 1, min: 1 },
-    { k: 'mode_undian', l: 'Penentuan penerima', t: 'select', v: a.mode_undian || 'acak', o: [['acak', 'Undian acak'], ['urut', 'Urutan anggota']] },
+    { k: 'kocok', l: 'Kocok arisan (acak)', t: 'switch', v: a.mode_undian !== 'urut', hint: 'OFF = penerima sesuai nomor urut anggota' },
     { k: 'denda', l: 'Denda keterlambatan (Rp, opsional)', v: a.denda || 0, t: 'number', m: 'numeric' },
     ...(id ? [{ k: 'status', l: 'Status', t: 'select', v: a.status, o: [['aktif', 'Aktif'], ['arsip', 'Arsip']] }] : [])
-  ], v => act('saveArisan', { ...v, id }, 'Arisan disimpan', r => { if (!id) openA(r.id); }));
+  ], v => act('saveArisan', { ...v, mode_undian: v.kocok === 'on' ? 'acak' : 'urut', id }, 'Arisan disimpan', r => { if (!id) openA(r.id); }));
 }
 function formUser(id) {
   const u = id ? S.d.U[id] : {};
@@ -353,9 +370,37 @@ function formConfig() {
   const c = S.d.config; openForm('Pengaturan aplikasi', [{ k: 'APP_NAME', l: 'Nama aplikasi', v: c.APP_NAME, req: 1 }, { k: 'LOGO_URL', l: 'URL logo (https, opsional)', v: c.LOGO_URL, t: 'url' }], v => act('saveConfig', v, 'Pengaturan disimpan'));
 }
 function remind(aid) { call('remind', { id_arisan: aid }, r => toast(`Email terkirim: ${r.terkirim}. Tanpa email: ${r.tanpa_email}.`, 'ok'), null, true); }
-function doDraw(jid) {
-  ask('Tentukan penerima?', 'Penerima putaran ini akan dipilih dan putaran ditandai selesai.', () => call('draw', { id_jadwal: jid }, r => { refresh(() => openSheet(`<h3>Penerima putaran ini</h3><div class="hero" style="text-align:center">${ic('trophy')}<div class="big">${esc(r.nama)}</div></div><div class="btns"><button class="btn" onclick="closeSheet()">Selesai</button></div>`)); }, null, true));
+function doDraw(jid, aid) {
+  const a = S.d.A[aid];
+  if (!(kocokOn() && a.mode_undian !== 'urut')) {
+    return ask('Tentukan penerima?', 'Penerima berikutnya dipilih sesuai nomor urut dan putaran ditandai selesai.', () => call('draw', { id_jadwal: jid }, r => { refresh(() => openSheet(`<h3>Penerima putaran ini</h3><div class="hero" style="text-align:center">${ic('trophy')}<div class="big">${esc(r.nama)}</div></div><div class="btns"><button class="btn" onclick="closeSheet()">Selesai</button></div>`)); }, null, true));
+  }
+  const got = new Set(S.d.penerima.filter(p => p.id_arisan === aid).map(p => p.id_user)), names = mem(aid).filter(m => !got.has(m.id_user)).map(m => (S.d.U[m.id_user] || {}).nama);
+  openSheet(`<h3>Kocok arisan · putaran ${jOf(jid).putaran_ke}</h3><div class="kocok"><div class="kc-ball" id="kc">?</div></div><div class="mt" id="kcm" style="text-align:center">${names.length} anggota ikut dikocok</div><div class="btns"><button class="btn full" id="kgo">${ic('trophy')}Kocok sekarang</button></div>`);
+  $('#kgo').onclick = () => {
+    $('#kgo').disabled = true; $('#kcm').textContent = 'Mengocok...'; $('#kc').classList.add('spin');
+    let i = 0; const t0 = Date.now(), tick = setInterval(() => { $('#kc').textContent = names[i++ % names.length]; }, 90);
+    call('draw', { id_jadwal: jid }, r => {
+      setTimeout(() => { clearInterval(tick); const b = $('#kc'); if (!b) return; b.classList.remove('spin'); b.classList.add('win'); b.textContent = r.nama; $('#kcm').textContent = 'Selamat kepada pemenang!'; confetti(); $('#kgo').outerHTML = '<button class="btn full" onclick="closeSheet()">Selesai</button>'; }, Math.max(0, 2000 - (Date.now() - t0)));
+      refresh();
+    }, () => { clearInterval(tick); closeSheet(); }, true);
+  };
 }
+const kocokOn = () => S.d.config.KOCOK_AKTIF !== 'off';
+function setKocok(on) {
+  const old = S.d.config.KOCOK_AKTIF; S.d.config.KOCOK_AKTIF = on ? 'on' : 'off'; render();
+  call('saveConfig', { KOCOK_AKTIF: on ? 'on' : 'off' }, () => { toast('Kocok arisan ' + (on ? 'diaktifkan' : 'dimatikan'), 'ok'); refresh(); }, () => { S.d.config.KOCOK_AKTIF = old; render(); }, true);
+}
+function setKocokA(aid, on) {
+  const a = S.d.A[aid], old = a.mode_undian; a.mode_undian = on ? 'acak' : 'urut'; render();
+  call('setMode', { id_arisan: aid, mode_undian: a.mode_undian }, () => { toast(a.nama + ': ' + (on ? 'kocok acak' : 'giliran urutan'), 'ok'); refresh(); }, () => { a.mode_undian = old; render(); }, true);
+}
+function confetti() {
+  const c = ['#2563EB', '#60A5FA', '#F59E0B', '#22C55E', '#EC4899', '#FFFFFF'], box = document.createElement('div');
+  for (let i = 0; i < 40; i++) { const e = document.createElement('span'); e.className = 'cf'; e.style.cssText = `left:${Math.random() * 100}%;background:${c[i % c.length]};animation-delay:${Math.random() * .5}s;animation-duration:${1.4 + Math.random()}s`; box.appendChild(e); }
+  document.body.appendChild(box); setTimeout(() => box.remove(), 3200);
+}
+const ring = p => `<svg viewBox="0 0 44 44" width="78" height="78" role="img" aria-label="Kelunasan ${p} persen"><circle cx="22" cy="22" r="18" fill="none" stroke="rgba(255,255,255,.28)" stroke-width="5"/><circle cx="22" cy="22" r="18" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-dasharray="${(p * 1.131).toFixed(1)} 113.1" transform="rotate(-90 22 22)"/><text x="22" y="26" text-anchor="middle" fill="#fff" font-size="11" font-weight="800">${p}%</text></svg>`;
 function pickWinner(jid, aid) {
   const got = new Set(S.d.penerima.filter(p => p.id_arisan === aid).map(p => p.id_user));
   openForm('Pilih penerima manual', [{ k: 'id_user', l: 'Anggota', t: 'select', o: mem(aid).filter(m => !got.has(m.id_user)).map(m => [m.id_user, (S.d.U[m.id_user] || {}).nama]) }], v => act('draw', { id_jadwal: jid, id_user: v.id_user }, 'Penerima ditetapkan'));
