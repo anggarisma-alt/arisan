@@ -311,6 +311,7 @@ V.menu = () => {
 V.kocok = () => {
   const on = kocokOn();
   return `<div class="topb"><button class="ib" aria-label="Kembali" onclick="go('menu')">${ic('back')}</button><h2>Kocok Arisan</h2></div>
+${outdated() ? `<div class="card" style="border-left:5px solid var(--er)"><b>Backend belum diperbarui</b><div class="mt">${OLD_MSG}</div></div>` : ''}
 <div class="card kc-top"><div class="swr"><div class="gr"><b>Aktifkan fitur kocok</b><small class="mt">ON: penerima ditentukan lewat kocokan acak. OFF: semua arisan memakai giliran sesuai nomor urut.</small></div><label class="swt"><input type="checkbox" role="switch" aria-label="Aktifkan kocok arisan" ${on ? 'checked' : ''} onchange="setKocok(this.checked)"><i></i></label></div></div>
 <div class="sec"><h3>Pengaturan per arisan</h3></div>
 <div class="list">${S.d.arisan.filter(a => a.status === 'aktif').map(a => `<div class="row"><div class="gr"><b>${esc(a.nama)}</b><small>${!on ? 'Giliran urutan (kocok dimatikan)' : a.mode_undian === 'urut' ? 'Giliran urutan' : 'Kocok acak'}</small></div><label class="swt"><input type="checkbox" role="switch" aria-label="Kocok untuk ${esc(a.nama)}" ${a.mode_undian !== 'urut' ? 'checked' : ''} ${on ? '' : 'disabled'} onchange="setKocokA('${a.id}',this.checked)"><i></i></label></div>`).join('') || empty('Belum ada arisan aktif.')}</div>
@@ -348,8 +349,20 @@ function showPin(n, pin) { openSheet(`<h3>PIN untuk ${esc(n)}</h3><p class="mt">
 function resetPin(id) { ask('Reset PIN?', 'PIN baru akan dibuat untuk ' + (S.d.U[id] || {}).nama + '.', () => call('resetPin', { id }, r => showPin((S.d.U[id] || {}).nama, r.pin), null, true), 'Reset'); }
 function addMember(aid) {
   const have = new Set(mem(aid).map(m => m.id_user)), c = S.d.users.filter(u => u.status === 'aktif' && !have.has(u.id));
-  if (!c.length) return toast('Semua anggota sudah terdaftar di arisan ini.');
-  openForm('Tambah anggota arisan', [{ k: 'id_user', l: 'Pilih anggota', t: 'select', o: c.map(u => [u.id, u.nama]) }], v => act('memberAdd', { id_arisan: aid, id_user: v.id_user }, 'Anggota ditambahkan'));
+  openSheet(`<h3>Tambah anggota arisan</h3><p class="mt">Buat anggota baru (otomatis tersimpan di Master Data) atau pilih dari anggota yang sudah ada.</p><div class="btns" style="flex-direction:column"><button class="btn full" onclick="formNewMember('${aid}')">${ic('plus')}Anggota baru</button>${c.length ? `<button class="btn ghost full" onclick="pickMember('${aid}')">${ic('users')}Pilih dari Master Data (${c.length})</button>` : ''}<button class="btn ghost full" onclick="closeSheet()">Batal</button></div>`);
+}
+function pickMember(aid) {
+  const have = new Set(mem(aid).map(m => m.id_user)), c = S.d.users.filter(u => u.status === 'aktif' && !have.has(u.id));
+  openForm('Pilih anggota dari Master Data', [{ k: 'id_user', l: 'Anggota', t: 'select', o: c.map(u => [u.id, u.nama]) }], v => act('memberAdd', { id_arisan: aid, id_user: v.id_user }, 'Anggota ditambahkan'));
+}
+function formNewMember(aid) {
+  openForm('Anggota baru', [
+    { k: 'nama', l: 'Nama lengkap', req: 1 }, { k: 'username', l: 'Username (untuk login)', req: 1 },
+    { k: 'no_hp', l: 'No. HP / WhatsApp', t: 'tel', m: 'tel' }, { k: 'email', l: 'Email (untuk pengingat, opsional)', t: 'email' }
+  ], v => call('memberNew', { id_arisan: aid, ...v }, r => { toast('Anggota baru ditambahkan', 'ok'); closeSheet(); refresh(() => showPin(v.nama, r.pin)); }, null, true), 'Simpan & tambahkan');
+  const n = $('#f_nama'), u = $('#f_username'); let touched = false;   // username terisi otomatis dari nama
+  u.oninput = () => { touched = true; };
+  n.oninput = () => { if (!touched) u.value = n.value.toLowerCase().replace(/[^a-z0-9]+/g, '.').replace(/^\.+|\.+$/g, '').slice(0, 20); };
 }
 function memberOpt(id) {
   const m = S.d.member.find(x => x.id === id);
@@ -387,13 +400,17 @@ function doDraw(jid, aid) {
   };
 }
 const kocokOn = () => S.d.config.KOCOK_AKTIF !== 'off';
+const NEED_VER = 4, outdated = () => (S.d.ver || 0) < NEED_VER;
+const OLD_MSG = 'Backend belum versi terbaru. Di Apps Script: Deploy → Manage deployments → ✏️ → New version → Deploy.';
 function setKocok(on) {
-  const old = S.d.config.KOCOK_AKTIF; S.d.config.KOCOK_AKTIF = on ? 'on' : 'off'; render();
-  call('saveConfig', { KOCOK_AKTIF: on ? 'on' : 'off' }, () => { toast('Kocok arisan ' + (on ? 'diaktifkan' : 'dimatikan'), 'ok'); refresh(); }, () => { S.d.config.KOCOK_AKTIF = old; render(); }, true);
+  if (outdated()) { toast(OLD_MSG, 'err'); return render(); }
+  const old = S.d.config.KOCOK_AKTIF, v = on ? 'on' : 'off'; S.d.config.KOCOK_AKTIF = v; render();
+  call('saveConfig', { KOCOK_AKTIF: v }, () => refresh(() => { if ((S.d.config.KOCOK_AKTIF || 'on') !== v) toast('Pengaturan tidak tersimpan di server.', 'err'); else toast('Kocok arisan ' + (on ? 'diaktifkan' : 'dimatikan'), 'ok'); }), () => { S.d.config.KOCOK_AKTIF = old; render(); }, true);
 }
 function setKocokA(aid, on) {
-  const a = S.d.A[aid], old = a.mode_undian; a.mode_undian = on ? 'acak' : 'urut'; render();
-  call('setMode', { id_arisan: aid, mode_undian: a.mode_undian }, () => { toast(a.nama + ': ' + (on ? 'kocok acak' : 'giliran urutan'), 'ok'); refresh(); }, () => { a.mode_undian = old; render(); }, true);
+  if (outdated()) { toast(OLD_MSG, 'err'); return render(); }
+  const a = S.d.A[aid], old = a.mode_undian, v = on ? 'acak' : 'urut'; a.mode_undian = v; render();
+  call('setMode', { id_arisan: aid, mode_undian: v }, () => refresh(() => { if ((S.d.A[aid] || {}).mode_undian !== v) toast('Pengaturan tidak tersimpan di server.', 'err'); else toast(a.nama + ': ' + (on ? 'kocok acak' : 'giliran urutan'), 'ok'); }), () => { a.mode_undian = old; render(); }, true);
 }
 function confetti() {
   const c = ['#2563EB', '#60A5FA', '#F59E0B', '#22C55E', '#EC4899', '#FFFFFF'], box = document.createElement('div');
